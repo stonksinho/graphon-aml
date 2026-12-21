@@ -1,0 +1,33 @@
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights:   8%|▊         | 16/199 [00:00<00:01, 128.16it/s]Loading weights:  15%|█▍        | 29/199 [00:00<00:03, 50.15it/s] Loading weights:  21%|██        | 41/199 [00:00<00:02, 54.69it/s]Loading weights:  26%|██▌       | 52/199 [00:00<00:02, 66.33it/s]Loading weights:  33%|███▎      | 66/199 [00:00<00:01, 83.42it/s]Loading weights:  39%|███▊      | 77/199 [00:01<00:01, 65.78it/s]Loading weights:  44%|████▎     | 87/199 [00:01<00:01, 71.15it/s]Loading weights:  48%|████▊     | 96/199 [00:01<00:01, 61.06it/s]Loading weights:  55%|█████▌    | 110/199 [00:01<00:01, 71.51it/s]Loading weights:  60%|█████▉    | 119/199 [00:01<00:01, 63.62it/s]Loading weights:  65%|██████▌   | 130/199 [00:01<00:01, 68.08it/s]Loading weights:  70%|███████   | 140/199 [00:02<00:00, 72.59it/s]Loading weights:  76%|███████▌  | 151/199 [00:02<00:00, 77.88it/s]Loading weights: 100%|██████████| 199/199 [00:02<00:00, 89.86it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|██████████| 199/199 [00:00<00:00, 4172.58it/s]
+entity graph edges 1617874 isolated 272
+0
+500
+1000
+1500
+2000
+             recall@2  recall@5  recall@10  recall@20  all@10
+arm                                                          
+bm25            0.325     0.426      0.488      0.550   0.129
+dense           0.363     0.472      0.544      0.608   0.194
+fused           0.365     0.475      0.546      0.615   0.178
+graphon_ent     0.354     0.453      0.515      0.576   0.170
+ppr_ent         0.365     0.475      0.565      0.650   0.219
+arm     bm25  dense  fused  graphon_ent  ppr_ent
+hops                                            
+2hop   0.553  0.624  0.610        0.597    0.641
+3hop1  0.450  0.507  0.521        0.461    0.519
+3hop2  0.530  0.606  0.601        0.545    0.597
+4hop1  0.303  0.297  0.336        0.311    0.363
+4hop2  0.188  0.305  0.246        0.258    0.258
+4hop3  0.450  0.389  0.476        0.416    0.505
+                  frac                                  recall@10                           
+index  graphon_content graphon_link kmeans random graphon_content graphon_link kmeans random
+probes                                                                                      
+1                0.010        0.012  0.008  0.007           0.370        0.341  0.357  0.166
+2                0.021        0.023  0.017  0.014           0.453        0.405  0.439  0.227
+4                0.042        0.047  0.034  0.028           0.504        0.455  0.497  0.290
+8                0.083        0.094  0.067  0.056           0.524        0.499  0.523  0.358
+16               0.160        0.190  0.132  0.112           0.534        0.522  0.536  0.422
+32               0.303        0.372  0.260  0.223           0.542        0.532  0.542  0.474

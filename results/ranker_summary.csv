@@ -1,0 +1,9 @@
+method,R@5,R@10,R@20
+"fused (BM25+BGE RRF, no learning)",0.422,0.525,0.607
+logreg (all features),0.564,0.67,0.746
+random_forest (all features),0.593,0.694,0.757
+lightgbm (all features),0.601,0.701,0.757
+logreg without graphon,0.568,0.67,0.742
+logreg without graph+graphon,0.577,0.663,0.736
+lightgbm without graphon,0.602,0.691,0.755
+lightgbm without graph+graphon,0.589,0.682,0.748

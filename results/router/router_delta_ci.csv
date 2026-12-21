@@ -1,0 +1,13 @@
+size,compare,delta_cov@50,lo,hi
+1,mix:session_heuristic - flat,0.064,0.051,0.078
+1,mix:router_base - flat,0.047,0.036,0.059
+1,mix:router_graphon - mix:router_base,-0.055,-0.068,-0.042
+2,mix:session_heuristic - flat,0.069,0.056,0.083
+2,mix:router_base - flat,0.053,0.041,0.067
+2,mix:router_graphon - mix:router_base,-0.023,-0.031,-0.015
+5,mix:session_heuristic - flat,0.072,0.06,0.085
+5,mix:router_base - flat,0.056,0.044,0.068
+5,mix:router_graphon - mix:router_base,-0.009,-0.017,-0.003
+10,mix:session_heuristic - flat,0.075,0.062,0.088
+10,mix:router_base - flat,0.054,0.043,0.066
+10,mix:router_graphon - mix:router_base,-0.007,-0.015,0.0

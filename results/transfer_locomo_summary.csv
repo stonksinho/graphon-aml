@@ -1,0 +1,11 @@
+method,R@5,R@10,R@20
+BM25 (no learning),0.421,0.494,0.571
+BGE (no learning),0.321,0.425,0.536
+BM25+BGE fusion (no learning),0.422,0.525,0.607
+PPR on graph (no learning),0.423,0.52,0.629
+"logreg, all features (trained on LongMemEval)",0.408,0.497,0.595
+"random_forest, all features (trained on LongMemEval)",0.435,0.54,0.66
+"lightgbm, all features (trained on LongMemEval)",0.406,0.525,0.639
+"logreg, without graphon (trained on LongMemEval)",0.416,0.506,0.609
+"lightgbm, without graphon (trained on LongMemEval)",0.407,0.524,0.642
+"lightgbm, without graph+graphon (trained on LongMemEval)",0.401,0.507,0.633

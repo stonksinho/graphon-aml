@@ -1,0 +1,9 @@
+,multi-hop,open-domain,single-hop,temporal
+"fused (BM25+BGE RRF, no learning)",0.247,0.222,0.616,0.615
+logreg (all features),0.404,0.352,0.765,0.744
+random_forest (all features),0.418,0.365,0.802,0.749
+lightgbm (all features),0.429,0.386,0.807,0.754
+logreg without graphon,0.41,0.35,0.763,0.748
+logreg without graph+graphon,0.393,0.346,0.755,0.749
+lightgbm without graphon,0.422,0.404,0.791,0.749
+lightgbm without graph+graphon,0.418,0.418,0.779,0.734

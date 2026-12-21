@@ -1,0 +1,12 @@
+,0
+shuffled labels (LightGBM),0.184
+random order of candidates,0.115
+candidate ceiling,0.804
+"hold-out 3 convs, LightGBM all",0.675
+"hold-out 3 convs, LightGBM no length/photo/position",0.631
+"hold-out 3 convs, LightGBM no graphon",0.668
+"hold-out 3 convs, fused (no learning)",0.5
+"hold-out 3 convs, trained on 1 conv(s)",0.618
+"hold-out 3 convs, trained on 2 conv(s)",0.638
+"hold-out 3 convs, trained on 4 conv(s)",0.66
+train-set recall (in-sample),0.78

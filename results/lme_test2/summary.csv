@@ -1,0 +1,22 @@
+family,arm,cov@10,cov@25,cov@50,cov@100,cov@200
+learned session router,flat,0.683,0.796,0.861,0.914,0.934
+learned session router,mix:oracle,0.845,0.952,0.991,1.0,1.0
+learned session router,mix:router_base,0.688,0.8,0.877,0.936,0.96
+learned session router,mix:router_graphon,0.695,0.797,0.874,0.946,0.969
+learned session router,mix:session_heuristic,0.693,0.8,0.888,0.934,0.96
+learned session router,route:oracle,0.915,0.988,0.999,1.0,1.0
+learned session router,route:router_base,0.597,0.776,0.885,0.937,0.945
+learned session router,route:router_graphon,0.63,0.783,0.859,0.937,0.963
+learned session router,route:session_heuristic,0.682,0.805,0.884,0.94,0.961
+session heuristic (+graphon g2=1),flat,0.683,0.796,0.861,0.914,0.934
+session heuristic (+graphon g2=1),"g1=0,g2=0",0.693,0.8,0.888,0.934,0.96
+session heuristic (+graphon g2=1),"g1=0.0,g2=1.0",0.655,0.804,0.891,0.938,0.96
+turn-level steering,flat,0.683,0.796,0.861,0.914,0.934
+turn-level steering,graph,0.683,0.814,0.892,0.919,0.936
+turn-level steering,mix:graph,0.683,0.803,0.893,0.927,0.934
+turn-level steering,mix:kmeans,0.642,0.801,0.86,0.921,0.96
+turn-level steering,mix:nmf_all,0.659,0.779,0.844,0.913,0.95
+turn-level steering,mix:nmf_nonknn,0.653,0.817,0.87,0.928,0.957
+turn-level steering,mix:oracle,0.728,0.876,0.929,0.977,0.993
+turn-level steering,mix:random,0.654,0.797,0.878,0.919,0.945
+turn-level steering,mix:session,0.647,0.808,0.885,0.943,0.963

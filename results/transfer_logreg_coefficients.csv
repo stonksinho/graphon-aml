@@ -1,0 +1,17 @@
+,0
+bge_rank,-0.727
+bm25_z,0.534
+hop,-0.518
+bge_z,0.467
+sess_max_bge_z,-0.391
+bge,0.387
+route,0.274
+same_block_top,0.099
+seed_nbrs,-0.096
+ppr_rank,-0.077
+bm25_rank,0.072
+degree_z,0.044
+q_block_sim_z,0.031
+ent_overlap,0.02
+ppr_z,0.005
+block_frac,0.005

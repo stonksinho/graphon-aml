@@ -1,0 +1,94 @@
+train samples 150
+/usr/local/lib/python3.13/site-packages/sklearn/linear_model/_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+/usr/local/lib/python3.13/site-packages/sklearn/linear_model/_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+G=10 g00 4809 turns 2s
+G=10 g01 4868 turns 3s
+G=10 g02 4912 turns 2s
+G=10 g03 4819 turns 3s
+G=10 g04 5035 turns 3s
+G=10 g05 4949 turns 3s
+G=10 g06 4646 turns 2s
+G=10 g07 4683 turns 2s
+G=10 g08 4925 turns 2s
+G=10 g09 4902 turns 2s
+G=10 g10 5067 turns 2s
+G=10 g11 4849 turns 2s
+G=10 g12 4784 turns 2s
+G=10 g13 5040 turns 3s
+G=10 g14 4841 turns 2s
+G=10 g15 4907 turns 2s
+G=10 g16 4894 turns 2s
+G=10 g17 4788 turns 2s
+G=10 g18 5107 turns 2s
+G=10 g19 4953 turns 2s
+G=10 g20 4916 turns 2s
+G=10 g21 4948 turns 2s
+G=10 g22 4901 turns 3s
+G=10 g23 4939 turns 2s
+G=10 g24 4930 turns 2s
+G=10 g25 4959 turns 2s
+G=10 g26 5108 turns 2s
+G=10 g27 4763 turns 2s
+G=10 g28 4835 turns 2s
+G=10 g29 4944 turns 2s
+G=10 g30 4814 turns 2s
+G=10 g31 4952 turns 1s
+G=40 g00 19109 turns 16s
+G=40 g01 19050 turns 15s
+G=40 g02 19469 turns 17s
+G=40 g03 19273 turns 18s
+G=40 g04 19388 turns 22s
+G=40 g05 19523 turns 19s
+G=40 g06 19476 turns 20s
+G=40 g07 19259 turns 19s
+G=160 g00 73097 turns 214s
+G=160 g01 73438 turns 215s
+G=320 g00 136789 turns 893s
+                      cov@50  cov@100
+G   arm                              
+10  flat               0.870    0.907
+    gnn                0.884    0.932
+    heuristic          0.891    0.929
+    hit@5:gnn          0.828      NaN
+    hit@5:heuristic    0.906      NaN
+    hit@5:lr_base      0.862      NaN
+    hit@5:lr_graphon   0.866      NaN
+    hit@5:mlp          0.869      NaN
+    lr_base            0.876    0.930
+    lr_graphon         0.879    0.931
+    mlp                0.873    0.925
+40  flat               0.777    0.834
+    gnn                0.790    0.847
+    heuristic          0.787    0.844
+    hit@5:gnn          0.678      NaN
+    hit@5:heuristic    0.816      NaN
+    hit@5:lr_base      0.672      NaN
+    hit@5:lr_graphon   0.700      NaN
+    hit@5:mlp          0.691      NaN
+    lr_base            0.779    0.836
+    lr_graphon         0.794    0.842
+    mlp                0.777    0.845
+160 flat               0.668    0.728
+    gnn                0.675    0.740
+    heuristic          0.677    0.732
+    hit@5:gnn          0.509      NaN
+    hit@5:heuristic    0.659      NaN
+    hit@5:lr_base      0.503      NaN
+    hit@5:lr_graphon   0.519      NaN
+    hit@5:mlp          0.372      NaN
+    lr_base            0.671    0.733
+    lr_graphon         0.672    0.735
+    mlp                0.672    0.736
+320 flat               0.614    0.673
+    gnn                0.611    0.685
+    heuristic          0.621    0.682
+    hit@5:gnn          0.462      NaN
+    hit@5:heuristic    0.584      NaN
+    hit@5:lr_base      0.419      NaN
+    hit@5:lr_graphon   0.441      NaN
+    hit@5:mlp          0.225      NaN
+    lr_base            0.611    0.681
+    lr_graphon         0.607    0.690
+    mlp                0.594    0.677

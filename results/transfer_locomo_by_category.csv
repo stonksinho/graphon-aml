@@ -1,0 +1,11 @@
+,multi-hop,open-domain,single-hop,temporal
+BM25 (no learning),0.217,0.261,0.577,0.585
+BGE (no learning),0.208,0.213,0.49,0.507
+BM25+BGE fusion (no learning),0.247,0.222,0.616,0.615
+PPR on graph (no learning),0.247,0.253,0.601,0.623
+"logreg, all features (trained on LongMemEval)",0.237,0.227,0.574,0.603
+"random_forest, all features (trained on LongMemEval)",0.244,0.251,0.634,0.64
+"lightgbm, all features (trained on LongMemEval)",0.261,0.26,0.603,0.63
+"logreg, without graphon (trained on LongMemEval)",0.243,0.246,0.586,0.602
+"lightgbm, without graphon (trained on LongMemEval)",0.262,0.271,0.6,0.626
+"lightgbm, without graph+graphon (trained on LongMemEval)",0.247,0.271,0.579,0.615

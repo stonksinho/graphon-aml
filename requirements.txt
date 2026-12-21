@@ -1,0 +1,13 @@
+numpy>=2.0
+scipy>=1.13
+pandas>=2.2
+scikit-learn>=1.5
+lightgbm>=4.3
+rank-bm25==0.2.2
+sentence-transformers>=3.0
+torch>=2.3
+spacy>=3.7
+matplotlib>=3.8
+networkx>=3.2
+requests
+pyarrow

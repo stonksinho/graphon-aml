@@ -1,0 +1,292 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,booktabs,graphicx,siunitx,caption,subcaption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+\usepackage{xcolor}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\cov}[1]{\mathrm{cov}@#1}
+\sisetup{detect-all, round-mode=places, round-precision=3}
+
+\title{Does a Graphon Map Help Retrieval in Large Memories?\\[2pt]
+\large A Classical Machine-Learning Reimplementation of Graphon-Steered Retrieval}
+\author{Alfred \\ \small MSc Data Science \& Business Analytics --- Advanced Machine Learning (P.~Dubois)}
+\date{December 2026 \quad\small(draft 3)}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Graphon Labs claims that a \emph{graphon}---the limit object of a large graph---can serve as a compressed map that steers retrieval through an agent's long-term memory, and reports state-of-the-art accuracy on LoCoMo and LongMemEval. The method itself is not public. We reimplement the documented design with methods from the course: the memory is a graph of conversation turns and sessions, the graphon is estimated by non-negative matrix factorisation (NMF) of the adjacency matrix with a degree-corrected block map, and routing is learned with logistic regression; random forests and gradient boosting rank evidence. Every quantity that is tuned or trained is fitted on LongMemEval only, and LoCoMo and held-out LongMemEval questions are scored once. We find that (i) structure helps: on LoCoMo, routing reading towards the most promising sessions finds 6--7.5 more points of evidence than flat hybrid search, and the value of a \emph{perfect} block map grows with memory size, from $+0.12$ to $+0.23$ evidence coverage between 5k and 23k turns; but (ii) our unsupervised graphon captures little of that headroom: its contribution is at most $+0.006$ to $+0.014$ coverage on held-out LongMemEval, concentrated on multi-session questions, and null or negative on LoCoMo, where every session is linked to every other. An LLM session judge recovers more of the headroom ($+0.049$) but does not raise answer accuracy, which is then bounded by the reader. (iii) At scale (merged memories of up to 137k turns), using the graphon blocks as a search index needs 14--27\% of the memory to be scored to reach 95\% of exhaustive coverage---no better than random blocks---whereas $k$-means on session embeddings needs 3--7\%; estimating the graphon on a \emph{content} similarity graph instead of the entity/temporal link graph closes most of that gap. A GraphSAGE router trained on 5k-turn memories does not transfer to larger ones any better than a multilayer perceptron, and a training-free heuristic beats all learned routers. (iv) On MuSiQue, a multi-hop benchmark whose passages are genuinely linked, following entity links helps ($+0.035$ gold-passage recall@20) and the link graphon becomes a reasonable index, but graphon steering still hurts, and link-following does not help more when the evidence is semantically distant. We close with hypotheses we could not test, chiefly that a graphon pays off in heterogeneous enterprise data where related items are far apart in meaning but close in the link graph.
+\end{abstract}
+
+\section{Introduction}
+Language-model agents that converse with a user over months need a \emph{memory}: a store of past interactions from which the few relevant pieces are retrieved for each new question. Retrieval-augmented generation (RAG) treats this as flat nearest-neighbour search over chunks; graph-based systems such as GraphRAG \citep{edge2024graphrag}, HippoRAG \citep{gutierrez2024hipporag}, RAPTOR \citep{sarthi2024raptor} and EverMemOS \citep{evermemos2026} add structure so that retrieval can follow relations and summarise at several levels.
+
+Graphon Labs \citep{graphon2026web} proposes a specific form of structure. Its public material describes two ideas: build one large graph of all the data ``without having to decide every useful relationship in advance'', and fit a \emph{graphon} to it, ``the limit object of that graph, a single function that maps the topology of the full graph'', which then ``steers the search toward what is connected'' to a few initial matches. The founders' earlier work on hierarchical memory for navigation \citep{khan2018macn} and on graph policies that transfer from small to large graphs \citep{khan2019gpg}, together with graphon neural-network theory from the same group \citep{ruiz2020graphonnn}, suggests the intended benefit: a coarse map that limits search and whose value grows with the size of the memory. The company reports 94.0\% LLM-judged accuracy on LoCoMo and 96.2\% on LongMemEval-S, but discloses neither the estimator, the graph, nor the answer model.
+
+This project asks a narrower, testable question: \emph{does a graphon map, estimated with classical unsupervised learning, help a retrieval system find the evidence for questions about a long conversation history, and does its benefit grow with the size of the memory?} We then test it on a corpus whose documents are linked by design (MuSiQue). Our contributions are: a reimplementation of the documented design with course methods (NMF, $k$-means, logistic regression, random forests, gradient boosting, grouped cross-validation; Gaussian mixtures with BIC in the exploratory analysis); an evaluation protocol in which LoCoMo is a pure test set and all tuning happens on LongMemEval; controls that separate the graphon from simpler structure (random blocks, session blocks, embedding clusters, oracle blocks); and a scaling study on merged memories of up to 137k turns, in which the graphon is also used as a search index and as the operator of a graph neural network; and a test on a multi-hop corpus of 21{,}100 linked passages.
+
+\section{Background}
+\paragraph{Graphons.} A graphon is a symmetric measurable function $W:[0,1]^2\to[0,1]$. A graph on $n$ nodes is sampled from $W$ by drawing latent positions $u_i\sim\mathcal U[0,1]$ and connecting $i,j$ with probability $W(u_i,u_j)$; graphons are the limits of convergent sequences of dense graphs \citep{lovasz2006limits,borgs2008convergent}. In practice a graphon is estimated as a step function: nodes are grouped into $K$ blocks and $W$ is approximated by the $K\times K$ matrix of between-block edge densities, i.e.\ a stochastic block model \citep{airoldi2013sba,chan2014sas,olhede2014histogram}. We use the degree-corrected version \citep{karrer2011dcsbm},
+\begin{equation}
+B_{ab} \;=\; \frac{2m\,E_{ab}}{d_a\,d_b},\qquad E_{ab}=\sum_{i\in a,\,j\in b}A_{ij},\quad d_a=\sum_b E_{ab},
+\label{eq:dcsbm}
+\end{equation}
+so that $B_{ab}>1$ means that blocks $a$ and $b$ are linked more than their degrees alone explain. Graphon neural networks \citep{ruiz2020graphonnn} show that graph filters fitted on a small graph transfer to a large graph sampled from the same graphon, with an error bound that shrinks as both graphs grow.
+
+\paragraph{Graphon Labs' documented design.} From the company's website, blog and API documentation \citep{graphon2026web}: content is ingested hierarchically (``sections'' and ``events''); a question first finds a few keyword and semantic matches and the graphon then steers expansion; results are grouped by section and diversified; an \emph{efficiency} mode and a \emph{deep} mode differ in the number of graph traversals. Everything else in our system is our own choice.
+
+\section{Data and evaluation protocol}
+\paragraph{LoCoMo} \citep{maharana2024locomo} contains 10 long conversations between two people (5{,}882 turns, 272 sessions) with 1{,}986 questions annotated with evidence turns. Following common practice \citep{chhikara2025mem0} we drop the adversarial category, leaving 1{,}535 questions with valid evidence (multi-hop, temporal, open-domain, single-hop). \textbf{LongMemEval-S} \citep{wu2025longmemeval} gives each question its own history of about 50 user--assistant sessions ($\approx$115k tokens), with evidence turns flagged. We drop abstention questions and use a fixed shuffle: questions 0--149 form the \emph{development} set (all training and tuning), questions 150--469 the \emph{held-out} set (320 questions, scored once).
+
+\paragraph{Merged memories.} A single LoCoMo conversation or LongMemEval history is small enough to fit in a model's context. To study scale we merge memories: the 10 LoCoMo conversations into memories of 1, 2, 5 or 10 conversations (speaker names are made unique), and LongMemEval histories into memories of 10, 25, 40, 50, 160 and 320 histories (about 4.9k, 12k, 19k, 23k, 73k and 137k turns; sizes 40, 160 and 320 are used for the huge-memory experiments, with the 320 held-out questions), de-duplicating sessions shared between histories. Each question keeps its own evidence and is asked against the whole merged memory.
+
+\paragraph{MuSiQue} \citep{trivedi2022musique} is a multi-hop question-answering benchmark built on Wikipedia by chaining single-hop questions, so that each question needs 2--4 supporting passages and shortcuts through a single passage have been filtered out. We use the 2{,}417 answerable development questions and pool all their passages (20 per question, gold plus distractors) into one corpus of 21{,}100 unique passages, against which every question is searched. Gold supporting passages and gold answers (with aliases) provide the ground truth. Unlike our conversational memories, MuSiQue's evidence is linked by design: the answer of one hop names the entity of the next.
+
+\paragraph{Metrics.} Our primary metric is \emph{evidence coverage at budget $N$}, $\cov{N}$: the share of a question's evidence turns among the first $N$ turns that the system reads, averaged over questions. For ranking experiments we report recall@10, which is the same quantity at $N{=}10$. For question answering, an LLM (DeepSeek, \texttt{deepseek-chat}, served as \texttt{deepseek-flash}) answers from the 50 retrieved turns shown in time order, and the same model grades the answer with the lenient Mem0 prompt on LoCoMo \citep{chhikara2025mem0} and with the official type-specific LongMemEval prompts \citep{wu2025longmemeval}. Differences are tested with paired bootstrap confidence intervals (2{,}000 resamples) for coverage and exact McNemar tests for accuracy.
+
+\section{Methods}
+\paragraph{Text representation and flat search.} Turns are embedded with BGE-small \citep{xiao2023cpack} (128 tokens) and indexed with BM25 \citep{robertson2009bm25}. The relevance of turn $i$ to question $q$ is $r_i=\sigma\big(\tfrac12 z(\mathrm{BM25}_i)+\tfrac12 z(\cos(x_i,x_q))\big)$, with $z$ a within-memory z-score. \emph{Flat search} reads turns in decreasing $r_i$.
+
+\paragraph{Memory graph.} Nodes are turns and sessions. Typed edges link a session to its turns, consecutive turns, turns that share a rare named entity (spaCy NER, entity present in at most 1\% of turns), and each turn to its five nearest neighbours in embedding space. A \emph{session graph} $W_{st}$ counts entity and mutual-kNN links between sessions $s,t$ (weighted by inverse session frequency) plus temporal links between consecutive sessions.
+
+\paragraph{Graphon estimation (course: NMF, $k$-means, GMM).} We estimate the step-function graphon by NMF \citep{lee1999nmf} of the adjacency matrix, $A\approx WH$, assigning each node to $\arg\max_k W_{ik}$; the block map is \cref{eq:dcsbm}. We fit it at two levels: on the turn graph (blocks of turns; $K=n/100$, selected over $n/250$ on the development memories) and on the session graph (groups of sessions). In exploratory analysis, Gaussian mixtures fitted by EM on PCA-reduced embeddings with $K$ chosen by BIC selected 4--8 clusters per conversation, confirming that the memories have block structure. As alternative blockings we use $k$-means on embeddings, and as controls sessions themselves, random blocks with the same size distribution, and oracle blocks that always contain the evidence.
+
+\paragraph{Graphon steering.} Given relevance scores, a block posterior $\pi_q(a)\propto\exp(\max_{i\in\text{top-50},\,z_i=a} r_i/\tau)$ is pushed one step through the row-normalised block map, $\pi'_q=\pi_q+\lambda\tilde B^\top\pi_q$, a discrete version of the graphon operator. Turns are then read by best-first traversal of the memory graph with priority $\alpha r_j+(1-\alpha)\pi'_q(z_j)+\beta\tanh\log B_{z_iz_j}$, interleaved with flat search (Graphon's ``reserved slots'' for diversity). $\alpha,\tau,K$ and the edge set are chosen on the LongMemEval development memories.
+
+\paragraph{Learned session router (course: logistic regression).} For each (question, session) pair we compute base features---maximum and top-3 mean relevance, number of top-50 matches, log size---and graphon features: one step of the session graph from the maximum relevance (mean and max over neighbours) and the group-level posterior $\pi'_q$. A logistic regression trained on the development memories predicts whether a session holds evidence; turns are read in order of $P(\text{session})\cdot r_i$, interleaved with flat search. Comparing the router with and without graphon features isolates the graphon's contribution. A training-free \emph{session heuristic} ranks sessions by their best turn.
+
+\paragraph{Evidence ranker (course: random forests, boosting).} An earlier experiment ranks candidate turns with logistic regression, random forests \citep{breiman2001rf} and LightGBM \citep{ke2017lightgbm} on lexical, dense, graph (personalised PageRank \citep{page1999pagerank}, hop distance) and graphon features.
+
+\paragraph{Deep mode (LLM, outside the course).} In ``deep mode'' an LLM reads short previews of 30 candidate sessions and picks up to eight. The candidate pool either contains the 30 best-matching sessions or the 20 best plus 10 sessions most strongly linked to them by the graphon, at equal size.
+
+\paragraph{Graphon as a search index.} If the graphon is a compressed map, it should let a system avoid reading most of a very large memory. We test this in the inverted-file (IVF) setting used for approximate nearest-neighbour search \citep{jegou2011pq}. The memory is partitioned into $K=\sqrt{n}$ blocks. Each block is summarised by the mean embedding of its turns and a BM25 index over its concatenated text; a question first scores the $K$ summaries, then probes the top-$r$ blocks, $r\in\{1,2,\dots,64\}$, and scores only the turns inside them. Cost is the fraction of the memory scored in the second stage; quality is $\cov{50}$ of the turns read in relevance order. We compare four partitions: \emph{graphon blocks} (NMF of the session link graph $W$, blocks of whole sessions), $k$-means on session-mean embeddings, $k$-means on turn embeddings (the standard IVF index), and random session blocks. A ``$+B$'' variant pushes the block posterior one step through the block map before probing, so that blocks strongly linked to the best match are probed too. An ablation re-estimates the graphon on a content graph, linking each session to its ten most similar sessions (cosine similarity of mean embeddings, used as edge weight), and on the sum of both graphs.
+
+\paragraph{GNN router (outside the course).} Graphon neural-network theory states that a graph filter learned on a small graph sampled from a graphon transfers to larger graphs from the same graphon, with an error that shrinks as both grow \citep{ruiz2020graphonnn}. This motivates training a router on small memories and applying it to huge ones. We use a two-layer GraphSAGE network \citep{hamilton2017sage} (hidden size 32, mean aggregation by the row-normalised session graph $\tilde W$) on the four base session features, trained with class-weighted binary cross-entropy (Adam, learning rate $0.01$, 60 epochs) on the 150 development questions in 4.9k-turn memories, and tested on the held-out memories of 4.9k to 137k turns. Controls are the same network without message passing (an MLP), the two logistic-regression routers, and the session heuristic. Because count features (number of top-50 matches, session size) drift with memory size, we repeat the experiment with every feature standardised within each memory, which is the size-invariant input that the transferability result assumes. Besides $\cov{N}$, we report whether a gold session is among the router's top five sessions (hit@5), which isolates the router from the interleaving with flat search.
+
+\section{Results}
+\subsection{Flat retrieval and a supervised ranker (sanity checks)}
+Within single LoCoMo conversations, BM25 reaches recall@10 $=0.494$, BGE $0.425$, their reciprocal-rank fusion \citep{cormack2009rrf} $0.525$, and personalised PageRank from fused seeds $0.540$. A LightGBM ranker trained \emph{on LoCoMo} reaches $0.701$ (5-fold cross-validation grouped by conversation), $0.675$ on three untouched conversations, and $0.184$ with shuffled labels; a third of its gain over fusion comes from annotation habits of the dataset (evidence turns are longer and more often share a photo). Trained on LongMemEval and tested on LoCoMo with transferable features only, the best ranker (random forest) reaches $0.540$ ($+0.016$ over fusion, 95\% CI $[0.000,0.032]$); graphon features add nothing ($+0.001$, CI $[-0.006,0.008]$). We therefore stop using LoCoMo for training and move the graphon from re-ranking to candidate generation.
+
+\subsection{Graphon steering on merged LoCoMo memories}
+\Cref{tab:locomo} and \cref{fig:locomo} report coverage of the first 50 turns read, with all settings frozen on LongMemEval. Turn-level NMF steering helps in single-conversation memories ($+0.022$) but its benefit vanishes as conversations are merged ($+0.006$, n.s., at 10). Session blocks help much more and consistently ($+0.057$ to $+0.069$), random blocks barely ($\le0.010$), and oracle blocks show headroom that grows with memory size, from $+0.070$ to $+0.179$. The learned router with graphon features is \emph{worse} than without them ($-0.055$ at one conversation, $-0.007$ at ten), whereas the training-free session heuristic gains $+0.064$ to $+0.075$, growing with size.
+
+\begin{table}[t]
+\centering
+\caption{LoCoMo, conversations merged into one memory. Gain in $\cov{50}$ over flat search (95\% bootstrap CI). Settings tuned on LongMemEval only.}
+\label{tab:locomo}
+\small
+\begin{tabular}{lcccc}
+\toprule
+ & 1 conv. & 2 conv. & 5 conv. & 10 conv. \\
+\midrule
+Flat search ($\cov{50}$) & 0.782 & 0.757 & 0.742 & 0.728 \\
+\midrule
+Graph traversal, no blocks & $+0.005$ & $+0.017$ & $+0.020$ & $+0.015$ \\
+NMF graphon steering & $+0.022$ & $+0.028$ & $+0.016$ & $+0.006^{\text{ns}}$ \\
+Session-block steering & $+0.059$ & $+0.069$ & $+0.061$ & $+0.057$ \\
+Random-block steering & $+0.001^{\text{ns}}$ & $+0.005$ & $+0.010$ & $+0.005^{\text{ns}}$ \\
+Oracle-block steering & $+0.070$ & $+0.119$ & $+0.158$ & $+0.179$ \\
+\midrule
+Session heuristic router & $+0.064$ & $+0.069$ & $+0.072$ & $+0.075$ \\
+Router: graphon features added & $-0.055$ & $-0.023$ & $-0.009$ & $-0.007^{\text{ns}}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\linewidth]{figures/final_locomo_cov50_by_size.png}
+\caption{LoCoMo: evidence found in the first 50 turns read as conversations are merged into one memory.}
+\label{fig:locomo}
+\end{figure}
+
+\subsection{Held-out LongMemEval and scaling}
+On the 320 held-out LongMemEval questions (memories of ten histories, $\approx$4.9k turns), adding graphon features to the router gives $+0.006$ $\cov{50}$ (CI $[-0.004,0.016]$) and $+0.006$ $\cov{100}$ (CI $[0.001,0.014]$; 4 questions better, none worse). Turn-level NMF steering gives $+0.012$ (n.s.) and $+0.023$ ($[0.007,0.041]$); session blocks $+0.019$ and $+0.031$; random blocks $+0.008$ and $+0.012$; oracle blocks $+0.054$ and $+0.063$. A first test on 150 questions had suggested $+0.017$ for the graphon features; it did not replicate on the next 170 ($-0.003$).
+
+\Cref{fig:scaling} merges 10, 25 and 50 histories. Flat search degrades from $0.870$ to $0.761$ $\cov{50}$ as the memory grows from 4.9k to 23.2k turns, and the oracle's advantage grows from $+0.123$ to $+0.230$---the regime in which a map should matter. The realised gains remain small: about $+0.02$ for session routing at every size, and $+0.006$, $+0.005$, $+0.014$ ($[0.002,0.028]$) at $N{=}200$ for graphon features in the router, a weak upward trend.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/scaling.png}
+\caption{Held-out LongMemEval, memories of 10/25/50 merged histories. Left: evidence found in the first 50 turns. Right: gains at $N=200$ with 95\% CIs.}
+\label{fig:scaling}
+\end{figure}
+
+\subsection{Huge memories: the graphon as an index}
+Exhaustive search finds $0.870$, $0.777$, $0.668$ and $0.614$ of the evidence in the first 50 turns at 4.9k, 19k, 73k and 137k turns. \Cref{fig:index} plots what each index retains as a function of the fraction of the memory scored, and \cref{tab:index} gives the fraction needed to reach 95\% of exhaustive coverage. Content-based partitions make search on huge memories cheap: with $k$-means over session embeddings, scoring 3--4\% of a 73k- or 137k-turn memory recovers 95\% of exhaustive coverage, a $25$--$30\times$ reduction, and at moderate budgets pruning even slightly \emph{exceeds} exhaustive search by removing distractors. The graphon partition does not: it needs 14--27\% of the memory, close to random session blocks at small sizes, and at a matched budget of about 5\% it finds $0.15$--$0.28$ less of the evidence than session $k$-means (all paired 95\% CIs exclude zero). Expanding the probe through the block map ($+B$) lowers coverage at every budget for every partition, because the budget spent on linked blocks is taken from blocks that match the question.
+
+The ablation (\cref{fig:ablation}) locates the problem in the graph, not the estimator. Fitted by the same NMF on the content graph, the graphon needs 4--8\% of the memory (vs.\ 14--24\% on the link graph), is within $0.01$--$0.05$ of $k$-means at matched budget, and at 73k turns is statistically indistinguishable from it ($+0.010$, CI $[-0.027,0.049]$ at two probes). Adding the link graph to the content graph makes it worse again. Entity and temporal links group sessions that mention the same people or happen in sequence, but questions are routed by \emph{content}; a block of linked sessions is semantically heterogeneous, so its summary matches few questions.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/index_tradeoff.png}
+\caption{The graphon as a search index on held-out LongMemEval memories of 4.9k to 137k turns. Evidence found in the first 50 turns read (y) against the fraction of the memory scored (x, log scale) as the number of probed blocks grows from 1 to 64. Solid: plain routing; dotted: probes expanded through the block map. Dashed line: exhaustive search.}
+\label{fig:index}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Fraction of the memory that must be scored to reach 95\% of exhaustive $\cov{50}$ (plain routing; lower is better; --- not reached within 64 probes). Ablation rows from a separate run on the first three sizes.}
+\label{tab:index}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Memory size (turns) & 4.9k & 19k & 73k & 137k \\
+Exhaustive $\cov{50}$ & 0.870 & 0.777 & 0.668 & 0.614 \\
+\midrule
+Random session blocks & 0.124 & 0.272 & --- & --- \\
+Graphon blocks, link graph & 0.142 & 0.226 & 0.235 & 0.265 \\
+$k$-means, turn embeddings & 0.063 & 0.065 & 0.060 & 0.051 \\
+$k$-means, session embeddings & 0.066 & 0.032 & 0.044 & 0.034 \\
+\midrule
+Graphon blocks, content graph & 0.079 & 0.044 & 0.057 & \\
+Graphon blocks, link + content & 0.122 & 0.138 & 0.194 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/index_ablation.png}
+\caption{Which graph should the graphon be estimated on? Same protocol as \cref{fig:index}; NMF graphon blocks fitted on the session link graph, on a content similarity graph, and on their sum, with session $k$-means as reference.}
+\label{fig:ablation}
+\end{figure}
+
+\subsection{Huge memories: a GNN router trained small, tested large}
+\Cref{fig:gnn} and \cref{tab:gnn} report the routers trained on 4.9k-turn development memories. All learned routers degrade with memory size faster than the training-free heuristic: at 137k turns the heuristic puts a gold session in its top five for 58.4\% of questions, the best learned router for 44--46\%, a gap of $0.12$--$0.15$ (CIs exclude zero). Message passing over the session graph does not help with raw features (GraphSAGE vs.\ MLP: $+0.000$ and $+0.003$ hit@5 at 73k and 137k, n.s.). With features standardised within each memory, the MLP collapses (22.5\% at 137k) while GraphSAGE is stable ($+0.138$ and $+0.237$ over the MLP at 73k and 137k, CIs exclude zero), which is the qualitative behaviour predicted by transferability theory---but it only matches, and does not beat, the raw-feature routers. Graphon features in the logistic router help at 19k turns ($+0.044$ hit@5, CI $[0.006,0.081]$) and reverse at 73k and 137k with raw features ($-0.041$, $-0.034$); standardisation removes the reversal ($+0.016$, $+0.022$, n.s.). In terms of evidence coverage, all routers stay within $\pm0.015$ of each other at $\cov{100}$ and $1$--$1.7$ points above flat search, because routing is interleaved with flat results.
+
+\begin{table}[t]
+\centering
+\caption{Routers trained on 4.9k-turn memories, tested on held-out memories. Share of questions with a gold session among the router's top five sessions (hit@5).}
+\label{tab:gnn}
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccc@{\hspace{14pt}}cccc}
+\toprule
+ & \multicolumn{4}{c}{raw features} & \multicolumn{4}{c}{standardised per memory} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Turns & 4.9k & 19k & 73k & 137k & 4.9k & 19k & 73k & 137k \\
+\midrule
+Session heuristic (no training) & 0.906 & 0.816 & 0.659 & 0.584 & 0.906 & 0.816 & 0.659 & 0.584 \\
+Logistic regression & 0.866 & 0.691 & 0.512 & 0.425 & 0.862 & 0.672 & 0.503 & 0.419 \\
+Logistic regression + graphon & 0.878 & 0.734 & 0.472 & 0.391 & 0.866 & 0.700 & 0.519 & 0.441 \\
+MLP (no graph) & 0.859 & 0.681 & 0.519 & 0.434 & 0.869 & 0.691 & 0.372 & 0.225 \\
+GraphSAGE & 0.847 & 0.700 & 0.519 & 0.438 & 0.828 & 0.678 & 0.509 & 0.462 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/gnn_hit5.png}
+\caption{Routers trained on 4.9k-turn memories and applied to memories up to 137k turns. Left: raw features; right: features standardised within each memory.}
+\label{fig:gnn}
+\end{figure}
+
+\subsection{A linked corpus: MuSiQue}
+\Cref{tab:musique} reports retrieval over the shared 21{,}100-passage pool. Personalised PageRank on the passage entity graph (passages linked by shared rare entities and titles), seeded with the five best text matches, improves gold-passage recall@20 from $0.615$ to $0.650$ ($+0.035$, CI $[0.029,0.042]$) and the share of questions with every hop in the top ten from $0.178$ to $0.219$ ($+0.041$, CI $[0.032,0.051]$), most on 2- and 4-hop questions. This is the clearest setting in which link structure adds information that text search lacks (within single LoCoMo conversations, PageRank gained $+0.015$ recall@10). Graphon steering with the entity-graph block map nevertheless lowers recall ($-0.039$, CI $[-0.047,-0.031]$): the block map spreads probability over whole blocks, whereas PageRank follows specific edges.
+
+Used as an index, the entity-graph graphon is now far better than random partitions (recall@10 $0.455$ vs.\ $0.290$ with about 4\% of the corpus scored) and approaches $k$-means ($0.497$); on LongMemEval it was indistinguishable from random. The content-graph graphon again matches $k$-means ($0.504$).
+
+\begin{table}[t]
+\centering
+\caption{MuSiQue, 2{,}417 questions over one pool of 21{,}100 passages. Gold-passage recall and share of questions with all hops retrieved.}
+\label{tab:musique}
+\small
+\begin{tabular}{lccccc}
+\toprule
+ & R@2 & R@5 & R@10 & R@20 & all hops @10 \\
+\midrule
+BM25 & 0.325 & 0.426 & 0.488 & 0.550 & 0.129 \\
+BGE (dense) & 0.363 & 0.472 & 0.544 & 0.608 & 0.194 \\
+Fused (BM25 + BGE) & 0.365 & 0.475 & 0.546 & 0.615 & 0.178 \\
+Fused + entity-graph PageRank & 0.365 & 0.475 & \textbf{0.565} & \textbf{0.650} & \textbf{0.219} \\
+Fused + graphon steering & 0.354 & 0.453 & 0.515 & 0.576 & 0.170 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Does link-following help most when evidence is far apart in meaning?} If a map of the link graph is valuable because it reaches evidence that text similarity cannot, its gain should be largest when a question's gold passages are semantically dissimilar. We split questions into quartiles of the mean pairwise cosine similarity of their gold passages, and of the similarity between the question and its least similar gold passage (\cref{fig:distance}). The prediction fails: PageRank's gain is \emph{smallest} for the most dissimilar quartile ($+0.022$) and largest for the most similar ($+0.059$), and graphon steering hurts most where passages are dissimilar ($-0.066$). In MuSiQue, entity links mostly connect passages that are already topically close, so link-following reinforces what text search finds rather than reaching what it misses.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/musique_distance.png}
+\caption{MuSiQue: gain in gold-passage recall@20 over text search, by quartile of semantic similarity between gold passages (left) and between the question and its farthest gold passage (right). 95\% bootstrap CIs.}
+\label{fig:distance}
+\end{figure}
+
+\subsection{Deep mode and question answering}
+With memories of 25 histories ($\approx$12k turns), an LLM that picks sessions from 30 previews raises $\cov{50}$ from $0.811$ to $0.860$ ($+0.049$, CI $[0.024,0.076]$). Replacing 10 of the 30 candidates by graphon-linked sessions changes nothing ($+0.001$, CI $[-0.013,0.014]$): it adds a gold session to the pool in only $0.7$ points more questions.
+
+\Cref{tab:qa} reports answer accuracy. On LoCoMo (200 questions, ten conversations merged), session routing improves accuracy from 60.5\% to 66.5\% ($p=0.036$) at the same 2.4k context tokens, closing much of the gap to reading the question's full conversation (74.0\% at 29k tokens). On held-out LongMemEval, the router with graphon features is the best retrieval-based variant (75.0\% vs 72.2\% without them, $p=0.064$; 74.1\% flat), with gains on multi-session ($54.9\to58.5$) and temporal ($72.4\to75.9$) questions and a loss on knowledge-update questions ($89.1\to83.6$), where steering pulls in older related sessions. Deep mode's retrieval gain does not translate into accuracy (67.8\% vs 67.5\%), indicating that at this scale the reader, not retrieval, is the bottleneck.
+
+\begin{table}[t]
+\centering
+\caption{Answer accuracy (DeepSeek reader and judge, 50 retrieved turns unless stated).}
+\label{tab:qa}
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llccc}
+\toprule
+Benchmark & Retrieval & Accuracy & Tokens/question & vs.\ baseline \\
+\midrule
+LoCoMo (200 q, 10 conv.\ merged, Mem0 judge) & flat & 60.5\% & 2.4k & --- \\
+ & session routing & 66.5\% & 2.4k & $+20/-8$, $p=0.036$ \\
+ & full own conversation & 74.0\% & 29.1k & --- \\
+\midrule
+LongMemEval held-out (320 q, 4.9k turns) & flat & 74.1\% & 5.5k & --- \\
+ & router & 72.2\% & 5.5k & --- \\
+ & router + graphon features & 75.0\% & 5.5k & $+14/-5$ vs router, $p=0.064$ \\
+\midrule
+LongMemEval held-out (320 q, 12k turns) & flat & 67.5\% & 5.5k & --- \\
+ & deep mode (LLM picks sessions) & 67.8\% & 5.5k & $+15/-14$, $p=1.0$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/figures_tsne_graphon.png}
+\caption{One held-out LongMemEval memory (4.8k turns). t-SNE of turn embeddings coloured by NMF graphon block (left) and by session (middle); session-level graphon block map $\log(1+B)$ (right).}
+\label{fig:tsne}
+\end{figure}
+
+\section{Discussion}
+\paragraph{When does the graphon help?} The block map adds information only when links between parts of the memory say something that relevance does not. In LoCoMo the same two people talk in every session, so entity and similarity links connect almost every session to every other and $B$ is nearly flat; a router trained where links are informative (LongMemEval) is then misled. In LongMemEval, links between independent chats are sparser and more meaningful, and the graphon features help a little, mainly on multi-session and temporal questions that require combining several sessions. \Cref{fig:tsne} illustrates the limitation: the session-level block map has a clear diagonal (real neighbourhoods) but weak, diffuse off-diagonal links, so ``where else to look'' is rarely sharper than ``what matches the question''. MuSiQue, where links are meaningful by construction, is consistent with this reading: there, following links helps, while the block-level map still does not.
+
+\paragraph{A map of what, for what question?} The scaling experiments sharpen this diagnosis. A coarse map of a huge memory is valuable---content clusters cut the search cost by a factor of 25--30 at 137k turns with no loss of evidence---so the premise that ``a compressed map lets search ignore most of the data'' holds, and its value grows with size (\cref{tab:index}). But the map must be drawn on the axis along which questions are asked. A graphon of the entity/temporal link graph is a map of \emph{who and when}; most questions are routed by \emph{what}. Estimated on a content graph, the graphon is as good an index as $k$-means, which is unsurprising: block models of a similarity graph are closely related to spectral clustering of the embeddings. In our experiments the graphon therefore adds value only when it is estimated on a graph whose blocks are semantically coherent, and then it does not add value \emph{over} content clustering.
+
+\paragraph{Transfer from small to large.} The GNN experiment tests the other promise of graphon theory, that structure learned on small graphs transfers to large ones. Message passing made the router robust to the change of scale when the inputs were size-invariant (the MLP collapsed, GraphSAGE did not), but no learned router matched the heuristic. We attribute the gap to the training signal: routers are trained to classify sessions on small memories and learn weights on count features whose scale changes when a memory is 30 times larger, whereas the heuristic's ranking by best match is scale-free. A ranking loss and training on a mixture of sizes are the obvious next steps.
+
+\paragraph{Headroom grows with scale.} The oracle results support the premise behind Graphon's design: as the memory grows, flat search degrades and a correct coarse map becomes more valuable. The difficulty lies in estimating such a map without supervision. Our unsupervised graphon captures a small fraction of the headroom; question-aware routing (sessions, an LLM picker) captures more.
+
+\paragraph{Comparison with reported numbers.} Our LoCoMo accuracy is not comparable with Graphon's reported 94.0\% (efficiency mode, Mem0 judge with GPT-4o): we merge all conversations into one memory, read 2.4k rather than 7.9k tokens, and use a small reader. The LoCoMo judge is known to be lenient and part of its answer key is wrong; we therefore emphasise evidence coverage.
+
+\section{Hypotheses for future work}
+Our experiments leave several hypotheses open. We state them as testable claims but did not test them.
+
+\paragraph{H1: a graphon pays off when related items are far in meaning but close in links.} In heterogeneous enterprise data, two chat messages and a document written by different people, in different formats and vocabularies, can concern the same project. They are distant in embedding space but connected through people, projects and references. A coarse map of such a link graph could point search at several distant regions at once, which neither text search nor local graph traversal does. Our benchmarks do not contain this regime: in LongMemEval the cross-history links are noise, and in MuSiQue entity links mostly join passages that are already similar (\cref{fig:distance}). A test needs a corpus of mixed sources with known cross-source evidence.
+
+\paragraph{H2: the value of the map grows with scale only if it is drawn on the right axis.} Our content-based indexes reduce search cost 25--30-fold at 137k turns. We hypothesise that a graphon built on informative links, combined with content, would keep that efficiency while adding cross-region jumps; our link + content mix did not, but it used weak links.
+
+\paragraph{H3: links extracted by a language model at ingestion are what make the map informative.} Graphon's documented ``automatic ontology'' suggests events, entities and relations extracted by a model rather than co-occurring names. Such links would be sparser and more meaningful than ours.
+
+\paragraph{H4: a hierarchical estimator beats a flat one.} A nested block model or recursive coarsening (sections, events, sessions) would match the hierarchical ingestion that Graphon describes and give the search several levels of zoom.
+
+\paragraph{H5: links that text cannot express (multimodal or structural) are where a graphon is irreplaceable.} An image, a recording or a table has no words to match; a link such as ``taken at the same event'' may be the only way to reach it.
+
+\paragraph{H6: graph neural routers transfer across scales when trained to rank on several sizes.} Our GraphSAGE router was robust to scale with size-invariant inputs but was trained with a classification loss on one size; a listwise loss over mixed sizes may close the gap to the heuristic.
+
+\section{Limitations}
+The graphon estimator is one of many (NMF with a degree-corrected block map); others, such as network histograms or nested block models, might give sharper maps. Entity extraction uses a small NER model rather than an LLM-built ontology. LongMemEval memories are merged artificially. Our reader and judge are the same small LLM. Effects of $\pm0.01$ coverage are close to the resolution of our test sets. The 73k- and 137k-turn results come from only two and one merged memories (160 and 320 questions); they describe these memories, not a distribution of memories. The GNN was not tuned (one architecture, one learning rate), and the ablation was run on the three smaller sizes only. On MuSiQue, the passage pool comes from the development questions only, links are entity co-mentions, and we report retrieval rather than answer accuracy.
+
+\section{Conclusion}
+We reimplemented the publicly documented design of Graphon-style memory retrieval with classical machine learning and evaluated it with LoCoMo, held-out LongMemEval and MuSiQue as pure test sets. Structure helps, and its potential grows with memory size, but an unsupervised graphon estimated by NMF adds at most a small, borderline improvement over simpler session-level routing, concentrated on questions that span several sessions. At the scale where a map should matter most (up to 137k turns), a map is indeed valuable---content clusters cut search cost 25--30-fold without losing evidence---but a graphon of the entity/temporal link graph is not that map; estimated on a content graph it becomes one, matching but not beating $k$-means. A graph neural network built on the graphon operator transfers from small to large memories more robustly than a plain network, yet a training-free heuristic remains the best router. On MuSiQue, where passages are linked by design, following links does help and the link graphon becomes a reasonable index, but steering by the block map still hurts and link-following does not specifically rescue semantically distant evidence. Our evidence thus supports the \emph{map} idea and the importance of scale, but not yet the claim that the graph's link structure, summarised by a graphon, is what makes the map useful; we expect that claim to be decided on heterogeneous data where related items are far apart in meaning (H1).
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}
