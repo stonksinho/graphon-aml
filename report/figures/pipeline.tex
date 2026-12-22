@@ -1,0 +1,57 @@
+\documentclass[tikz,border=8pt]{standalone}
+\usepackage[T1]{fontenc}\usepackage{lmodern,amsmath}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
+\definecolor{off}{HTML}{2471A3}\definecolor{on}{HTML}{1E8449}\definecolor{gr}{HTML}{C0392B}\definecolor{llm}{HTML}{7D3C98}
+\tikzset{
+ box/.style={draw=#1!80!black, fill=#1!8, rounded corners=3pt, align=center, font=\footnotesize,
+   minimum height=2.0cm, text width=3.25cm, inner sep=4pt, line width=0.6pt},
+ lab/.style={font=\scriptsize\itshape, fill=white, inner sep=1.5pt},
+ arr/.style={-{Stealth[length=2.4mm]}, line width=0.8pt, draw=black!70},
+ lane/.style={draw=#1!50, fill=#1!3, rounded corners=6pt, line width=0.5pt, inner sep=9pt},
+}
+\hyphenpenalty=10000 \exhyphenpenalty=10000
+\begin{document}
+\begin{tikzpicture}[node distance=0.6cm and 0.55cm]
+% ---------------- offline ----------------
+\node[box=off] (docs) {\textbf{Documents}\\[2pt] conversations, chat histories, passages};
+\node[box=off, right=of docs] (hier) {\textbf{Hierarchy}\\[2pt] memory $\to$ sessions $\to$ turns\\[1pt] {\scriptsize (Graphon: sections $\to$ events)}};
+\node[box=off, right=of hier] (repr) {\textbf{Representations}\\[2pt] BM25 index\\ BGE-small embeddings\\ named entities};
+\node[box=off, right=of repr] (graph) {\textbf{Memory graph}\\[2pt] typed edges: session--turn, next turn, shared rare entity, $k$-NN};
+\node[box=gr, right=of graph, text width=3.3cm] (graphon) {\textbf{Graphon map}\\[2pt] NMF $\Rightarrow$ $K$ blocks $z_i$\\[1pt] $B_{ab}=\dfrac{2m\,E_{ab}}{d_a\,d_b}$\\[1pt] {\scriptsize + block summaries (index)}};
+\begin{scope}[shift={($(graphon.east)+(0.45,-0.45)$)}]
+ \foreach \i/\j/\v in {0/0/85,1/1/80,2/2/90,0/1/25,1/0/25,1/2/10,2/1/10,0/2/40,2/0/40}
+   \fill[gr!\v] (\i*0.3,-\j*0.3) rectangle ++(0.3,0.3);
+ \draw[black!50] (0,-0.6) rectangle (0.9,0.3);
+ \node[font=\scriptsize, above] at (0.45,0.3) {$B$ ($K{\times}K$)};
+\end{scope}
+\foreach \a/\b in {docs/hier,hier/repr,repr/graph,graph/graphon} \draw[arr] (\a) -- (\b);
+
+% ---------------- online ----------------
+\node[box=on, below=2.6cm of docs] (q) {\textbf{Question}\\[2pt] text $q$, embedded with the BGE query prefix};
+\node[box=on, right=of q] (seed) {\textbf{Seed search}\\[2pt] $r_i=\sigma\big(\tfrac12 z_{\text{BM25}}+\tfrac12 z_{\cos}\big)$\\[1pt] best matches};
+\node[box=gr, right=of seed] (route) {\textbf{Route with the map}\\[2pt] block posterior $\pi_q$\\ $\pi'_q=\pi_q+\lambda\tilde B^{\top}\pi_q$\\ or probe top-$r$ blocks};
+\node[box=on, right=of route] (expand) {\textbf{Expand \& rank}\\[2pt] best-first traversal, session router (LogReg, GraphSAGE), PageRank};
+\node[box=on, right=of expand, text width=3.3cm] (read) {\textbf{Evidence set}\\[2pt] interleave with flat results, group by session, keep $N$};
+\node[box=llm, right=0.75cm of read, text width=2.5cm] (ans) {\textbf{LLM reader}\\[2pt] answer from the $N$ turns\\[1pt] {\scriptsize (+ LLM judge)}};
+\foreach \a/\b in {q/seed,seed/route,route/expand,expand/read,read/ans} \draw[arr] (\a) -- (\b);
+
+% cross-lane
+\draw[arr, dashed, draw=off] (repr.south) -- ++(0,-0.75) -| node[lab, pos=0.25, text=off] {indexes} (seed.north);
+\draw[arr, dashed, draw=off] (graph.south) -- ++(0,-0.75) -| node[lab, pos=0.25, text=off] {edges} (expand.north);
+\draw[arr, dashed, draw=gr] (graphon.south) -- ++(0,-1.15) -| node[lab, pos=0.2, text=gr] {map $B$, blocks $z_i$} (route.north);
+
+% deep mode
+\node[box=llm, below=0.8cm of expand, xshift=1.9cm, text width=6.0cm, minimum height=0.95cm] (deep) {\textbf{Deep mode (optional):} an LLM reads previews of 30 candidate sessions and picks up to 8};
+\draw[arr, dashed, draw=llm] (expand.south) -- (expand.south |- deep.north);
+\draw[arr, dashed, draw=llm] (read.south |- deep.north) -- (read.south);
+
+% lanes and titles
+\begin{scope}[on background layer]
+ \node[lane=off, fit={(docs)(graphon)($(graphon.east)+(1.5,0)$)($(docs.north)+(0,0.55)$)}] (offl) {};
+ \node[lane=on, fit={(q)(ans)(deep)($(deep.south)+(0,-0.5)$)}] (onl) {};
+\end{scope}
+\node[font=\small\bfseries, text=off, anchor=north west] at ($(offl.north west)+(0.15,-0.08)$) {Offline: ingestion, once per memory};
+\node[font=\small\bfseries, text=on!70!black, anchor=south west] at ($(onl.south west)+(0.15,0.1)$) {Online: retrieval, per question};
+\node[font=\scriptsize, anchor=north east] at ($(offl.north east)+(-0.15,-0.1)$) {\textcolor{gr}{\rule{7pt}{7pt}} graphon component \quad \textcolor{llm}{\rule{7pt}{7pt}} LLM step \quad \textcolor{off}{\rule{7pt}{7pt}}\,\textcolor{on}{\rule{7pt}{7pt}} classical retrieval / ML};
+\end{tikzpicture}
+\end{document}
